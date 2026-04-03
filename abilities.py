@@ -109,11 +109,11 @@ class BatSwingAbility(Ability):
 
     POWER_BY_LEVEL = {
         0: {"rows": 1},   # 1 строка
-        1: {"rows": 1},   # 1 строка
-        2: {"rows": 2},   # 2 строки
-        3: {"rows": 2},   # 2 строки
-        4: {"rows": 3},   # 3 строки
-        5: {"rows": 3},   # 3 строки
+        1: {"rows": 2},   # 2 строки
+        2: {"rows": 3},   # 3 строки
+        3: {"rows": 4},   # 4 строки
+        4: {"rows": 5},   # 5 строк
+        5: {"rows": 6},   # 6 строк
     }
 
     def get_description(self, level):
