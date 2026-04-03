@@ -2,15 +2,14 @@
 menu.py — Главное меню (1200×1000).
 """
 import tkinter as tk
-from config import (COLS_MIN, COLS_MAX, ROWS_MIN, ROWS_MAX,
-                    ESPER_MIN, ESPER_MAX, ESPER_LEVELS,
+from config import (ESPER_MIN, ESPER_MAX, ESPER_LEVELS,
                     DEFAULT_COLS, DEFAULT_ROWS, DEFAULT_ESPER,
                     font_sc, sc)
 from records import RecordsWindow
 from characters import MenuCharacterPreview
 
 # ── размеры меню ──
-MENU_W = 1200
+MENU_W = 1400
 MENU_H = 1000
 
 
@@ -55,8 +54,6 @@ class Menu:
         settings = tk.Frame(left, bg="#16213e", padx=sc(35), pady=sc(20))
         settings.pack(pady=(sc(5), sc(10)))
 
-        self.lbl_cols = self._row(settings, "Столбцы:", self.cols, "#00d4ff", "cols")
-        self.lbl_rows = self._row(settings, "Строки:", self.rows, "#00d4ff", "rows")
         self.lbl_esper = self._row(settings, "Уровень:", self.esper, "#ffd700", "esper")
 
         self.esper_bar = tk.Label(settings, font=("Consolas", font_sc(12)),
@@ -131,16 +128,11 @@ class Menu:
         return lbl
 
     def _adj(self, param, delta):
-        if param == "cols":
-            self.cols = max(COLS_MIN, min(COLS_MAX, self.cols + delta))
-            self.lbl_cols.config(text=str(self.cols))
-        elif param == "rows":
-            self.rows = max(ROWS_MIN, min(ROWS_MAX, self.rows + delta))
-            self.lbl_rows.config(text=str(self.rows))
-        elif param == "esper":
+        if param == "esper":
             self.esper = max(ESPER_MIN, min(ESPER_MAX, self.esper + delta))
             self.lbl_esper.config(text=str(self.esper))
             self._update_esper_bar()
+            # обновить список персонажей для нового уровня
             self.char_preview.set_level(self.esper)
 
     def _update_esper_bar(self):

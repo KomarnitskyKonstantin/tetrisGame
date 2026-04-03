@@ -17,52 +17,73 @@ CHARACTER_NAMES = {0: "Новичок", 1: "Ученик", 2: "Боец",
                    3: "Мастер", 4: "Элита", 5: "Акселератор"}
 
 # ══════════════════════════════════════
-#  Выбор персонажа на уровне
+#  Играбельные персонажи по уровням
 # ══════════════════════════════════════
-# Если на уровне несколько персонажей — игрок выбирает в меню.
-# Формат: уровень → список {"file": "имя_файла", "name": "Имя"}
-# Если на уровне один персонаж — просто один элемент в списке.
+# Персонаж выбирается в меню из списка для выбранного уровня.
+# После старта — персонаж остаётся на всю игру (не меняется при левелапе).
 #
-# КАК ДОБАВИТЬ ВЫБОР:
-# Допиши ещё один dict в список нужного уровня.
-# Положи картинку в assets/images/.
+# КАК ДОБАВИТЬ ПЕРСОНАЖА:
+# Допиши dict в список нужного уровня. Положи картинку в assets/images/.
 
-CHARACTER_CHOICES = {
+PLAYABLE_CHARACTERS = {
     0: [
         {"file": "saten", "name": "Сатэн Руико"},
         {"file": "touma", "name": "Тоума Камидзё"},
     ],
-    1: [{"file": "level1", "name": "Ученик"}],
-    2: [{"file": "level2", "name": "Боец"}],
-    3: [{"file": "level3", "name": "Мастер"}],
-    4: [{"file": "level4", "name": "Элита"}],
-    5: [{"file": "level5", "name": "Акселератор"}],
+    1: [
+        {"file": "level1", "name": "Ученик"},
+    ],
+    2: [
+        {"file": "level2", "name": "Боец"},
+    ],
+    3: [
+        {"file": "level3", "name": "Мастер"},
+    ],
+    4: [
+        {"file": "level4", "name": "Элита"},
+    ],
+    5: [
+        {"file": "level5", "name": "Акселератор"},
+    ],
 }
 
 
-def get_choices(level):
-    """Получить список персонажей для уровня."""
-    choices = CHARACTER_CHOICES.get(level, [])
+def get_choices_for_level(level):
+    """Получить список персонажей для конкретного уровня."""
+    choices = PLAYABLE_CHARACTERS.get(level, [])
     if not choices:
-        # fallback на старый CHARACTER_MAP
         f = CHARACTER_MAP.get(level, f"level{level}")
         n = CHARACTER_NAMES.get(level, f"Lv.{level}")
         return [{"file": f, "name": n}]
     return choices
 
 
-def get_char_file(level, char_index=0):
-    """Получить имя файла персонажа по уровню и индексу выбора."""
-    choices = get_choices(level)
+def get_num_characters(level=0):
+    """Сколько персонажей доступно на данном уровне."""
+    return len(get_choices_for_level(level))
+
+
+def get_char_file_by_index(char_index=0, level=0):
+    """Получить имя файла персонажа по индексу и уровню."""
+    choices = get_choices_for_level(level)
     idx = char_index % len(choices) if choices else 0
     return choices[idx]["file"] if choices else f"level{level}"
 
 
-def get_char_name(level, char_index=0):
-    """Получить имя персонажа по уровню и индексу выбора."""
-    choices = get_choices(level)
+def get_char_name_by_index(char_index=0, level=0):
+    """Получить имя персонажа по индексу и уровню."""
+    choices = get_choices_for_level(level)
     idx = char_index % len(choices) if choices else 0
     return choices[idx]["name"] if choices else f"Lv.{level}"
+
+
+# Обратная совместимость
+def get_char_file(level=0, char_index=0):
+    return get_char_file_by_index(char_index, level)
+
+
+def get_char_name(level=0, char_index=0):
+    return get_char_name_by_index(char_index, level)
 
 def _scale_image(img, max_w, max_h):
     from PIL import Image
@@ -104,7 +125,7 @@ def _load_frames(base_name):
 
 
 class CharacterPanel:
-    def __init__(self, parent, root, esper_level, records_mgr):
+    def __init__(self, parent, root, esper_level, records_mgr, char_index=0):
         self.root = root
         self.records_mgr = records_mgr
         self.current_level = -1
@@ -140,18 +161,15 @@ class CharacterPanel:
                                  fg="#ffd700", bg="#0a0a1a")
         self.lbl_name.pack(pady=(0, sc(5)))
 
-        self.set_level(esper_level, 0, 0)
+        self.set_character(char_index, esper_level)
+        self.update_level(esper_level, 0)
 
-    def set_level(self, level, score=0, char_index=0):
-        """Обновить персонажа и текст уровня."""
-        self._update_esper_info(level, score)
-        cache_key = (level, char_index)
-        if cache_key == (self.current_level, getattr(self, '_char_index', -1)):
-            return
-        self.current_level = level
+    def set_character(self, char_index, level=0):
+        """Установить персонажа. Вызывается ОДИН РАЗ при создании."""
         self._char_index = char_index
         self._stop_anim()
-        base = get_char_file(level, char_index)
+        base = get_char_file_by_index(char_index, level)
+        self._char_file = base
         self._pil_frames = _load_frames(base)
         self._tk_frames = []
         self._frame_idx = 0
@@ -163,27 +181,35 @@ class CharacterPanel:
                 photo = ImageTk.PhotoImage(pil_img)
                 self._tk_frames.append(photo)
                 self.root._char_photos.append(photo)
-        self.lbl_name.config(text=get_char_name(level, char_index))
+        self.lbl_name.config(text=get_char_name_by_index(char_index, level))
         self._start_anim()
 
-    def update_score(self, level, score):
-        """Обновить только текст (без перезагрузки картинки)."""
-        self._update_esper_info(level, score)
+    def update_level(self, level, score=0, level_score=0, boss_active=False):
+        """Обновить текст уровня. Персонаж НЕ меняется."""
+        self.current_level = level
+        self._update_esper_info(level, score, level_score, boss_active)
 
-    def _update_esper_info(self, level, score):
+    def update_score(self, level, score, level_score=0, boss_active=False):
+        """Обновить только текст очков (без перезагрузки)."""
+        self._update_esper_info(level, score, level_score, boss_active)
+
+    def _update_esper_info(self, level, score, level_score=0, boss_active=False):
         lvl = ESPER_LEVELS.get(level, {})
         self.lbl_esper.config(text=f"Вы сейчас Эспер\nуровня {level}")
-        ns = lvl.get("next_score")
-        if ns is not None:
-            left = max(0, ns - score)
-            self.lbl_next.config(text=f"Для повышения уровня\nнужно очков: {left:,}")
+        if boss_active:
+            self.lbl_next.config(text="⚔ БОСС-РАУНД! ⚔")
         else:
-            rec = self.records_mgr.get_record_score()
-            left = max(0, rec - score)
-            if left > 0:
-                self.lbl_next.config(text=f"Чтобы стать лучшим\nв Академия Сити: {left:,}")
+            ns = lvl.get("next_score")
+            if ns is not None:
+                left = max(0, ns - level_score)
+                self.lbl_next.config(text=f"До раунда с боссом:\n{left:,} очков")
             else:
-                self.lbl_next.config(text="Вы лучший\nв Академия Сити! 🏆")
+                rec = self.records_mgr.get_record_score()
+                left = max(0, rec - score)
+                if left > 0:
+                    self.lbl_next.config(text=f"Чтобы стать лучшим\nв Академия Сити: {left:,}")
+                else:
+                    self.lbl_next.config(text="Вы лучший\nв Академия Сити! 🏆")
 
     def _start_anim(self):
         self._animate()
@@ -251,7 +277,7 @@ class CharacterPanel:
         if not hasattr(self, '_swing_frames'):
             self._swing_frames = []
             self._swing_durations = []
-            base = get_char_file(self.current_level, getattr(self, '_char_index', 0))
+            base = getattr(self, '_char_file', 'saten')
             swing_name = f"{base}_swing"
             try:
                 from PIL import Image, ImageTk
@@ -308,8 +334,8 @@ class CharacterPanel:
 #  Превью персонажа для меню
 # ══════════════════════════════════════
 
-MENU_PREVIEW_W = sc(280)
-MENU_PREVIEW_H = sc(400)
+MENU_PREVIEW_W = sc(300)
+MENU_PREVIEW_H = sc(420)
 
 
 def _load_preview_image(root, base_name):
@@ -350,36 +376,31 @@ def _load_preview_image(root, base_name):
 
 class MenuCharacterPreview:
     """
-    Превью персонажа в меню. Если на уровне несколько персонажей —
-    показывает стрелки ◀▶ для выбора.
+    Превью персонажа в меню. Показывает персонажей доступных
+    на выбранном уровне. При смене уровня — список обновляется.
     """
 
-    def __init__(self, parent, root, esper_level):
+    def __init__(self, parent, root, esper_level=0):
         self.root = root
-        self.current_level = -1
+        self.current_level = esper_level
         self.char_index = 0
         self._photo_cache = {}
 
-        self.frame = tk.Frame(parent, bg="#16213e", width=MENU_PREVIEW_W + sc(40))
+        self.frame = tk.Frame(parent, bg="#16213e")
         self.frame.pack(fill="both", expand=True, pady=(0, sc(10)))
-        self.frame.pack_propagate(False)
 
-        # ── заголовок ──
         self.lbl_title = tk.Label(self.frame, text="Персонаж",
                                   font=("Arial", font_sc(9)), fg="#888", bg="#16213e")
         self.lbl_title.pack(pady=(sc(5), 0))
 
-        # ── canvas ──
         self.canvas = tk.Canvas(self.frame, width=MENU_PREVIEW_W, height=MENU_PREVIEW_H,
                                 bg="#16213e", highlightthickness=0)
         self.canvas.pack(pady=(sc(3), sc(2)))
 
-        # ── имя ──
         self.lbl_name = tk.Label(self.frame, text="", font=("Georgia", font_sc(14), "bold"),
                                  fg="#ffd700", bg="#16213e")
         self.lbl_name.pack(pady=(sc(3), sc(2)))
 
-        # ── кнопки выбора ──
         self.btn_frame = tk.Frame(self.frame, bg="#16213e")
         self.btn_frame.pack(pady=(0, sc(8)))
         self.btn_left = tk.Button(self.btn_frame, text="◀", font=("Arial", font_sc(14), "bold"),
@@ -397,47 +418,45 @@ class MenuCharacterPreview:
         self._tick_count = 0
         self._anim_id = None
 
-        self.set_level(esper_level)
-
-    def set_level(self, level):
-        """Обновить при смене уровня. Сбрасывает выбор на первого персонажа."""
-        self.current_level = level
-        self.char_index = 0
         self._apply()
 
+    def set_level(self, level):
+        """Смена уровня в меню — обновить список персонажей, сбросить выбор."""
+        if level != self.current_level:
+            self.current_level = level
+            self.char_index = 0  # сбросить на первого персонажа нового уровня
+            self._apply()
+
     def get_char_index(self):
-        """Вернуть текущий выбранный индекс персонажа."""
         return self.char_index
 
     def _switch(self, delta):
-        """Переключить персонажа ◀ / ▶."""
-        choices = get_choices(self.current_level)
-        if len(choices) <= 1:
+        total = get_num_characters(self.current_level)
+        if total <= 1:
             return
-        self.char_index = (self.char_index + delta) % len(choices)
+        self.char_index = (self.char_index + delta) % total
         self._apply()
 
     def _apply(self):
-        """Применить текущий выбор: обновить картинку и подписи."""
         self._stop_anim()
         self._tick_count = 0
 
         level = self.current_level
         idx = self.char_index
-        choices = get_choices(level)
+        total = get_num_characters(level)
 
-        # имя
-        self.lbl_name.config(text=get_char_name(level, idx))
+        self.lbl_name.config(text=get_char_name_by_index(idx, level))
 
-        # показать/скрыть кнопки
-        if len(choices) > 1:
-            self.btn_frame.pack(pady=(0, sc(5)))
-            self.lbl_counter.config(text=f"{idx + 1}/{len(choices)}")
+        if total > 1:
+            self.btn_left.config(state="normal")
+            self.btn_right.config(state="normal")
+            self.lbl_counter.config(text=f"◀  {idx + 1}/{total}  ▶")
         else:
-            self.btn_frame.pack_forget()
+            self.btn_left.config(state="disabled")
+            self.btn_right.config(state="disabled")
+            self.lbl_counter.config(text="")
 
-        # загрузить картинку
-        base = get_char_file(level, idx)
+        base = get_char_file_by_index(idx, level)
         if base not in self._photo_cache:
             self._photo_cache[base] = _load_preview_image(self.root, base)
         self._photo = self._photo_cache[base]

@@ -12,7 +12,7 @@ class Splash:
         self.frame = tk.Frame(parent, bg="#0a0a1a")
         self.frame.pack(fill="both", expand=True)
 
-        cw, ch = sc(1200), sc(600)
+        cw, ch = sc(1400), sc(600)
         cv = tk.Canvas(self.frame, width=cw, height=ch,
                        highlightthickness=0, bg="#0a0a1a")
         cv.pack(expand=True)
@@ -26,7 +26,7 @@ class Splash:
                     "в Академия Сити?\n\n"
                     "Тогда вперёд!")
         cv.create_text(cw // 2, ch // 2 - sc(20), text=greeting,
-                       font=("Georgia", font_sc(22), "bold"), fill="#00d4ff",
+                       font=("Georgia", font_sc(22), "bold"), fill="#ffffff",
                        justify="center", width=sc(700))
         cv.create_text(cw // 2, sc(50), text="⚡ ⚡ ⚡",
                        font=("Arial", font_sc(28)), fill="#ffd700")

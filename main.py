@@ -13,7 +13,7 @@ from sound import MusicManager
 def load_bg_image(root):
     try:
         from PIL import Image, ImageTk
-        img = Image.open(BG_PATH).resize((sc(1200), sc(600)), Image.LANCZOS)
+        img = Image.open(BG_PATH).resize((sc(1400), sc(600)), Image.LANCZOS)
         photo = ImageTk.PhotoImage(img)
         root._bg_photo = photo
         return photo

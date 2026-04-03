@@ -125,6 +125,7 @@ class BatSwingAbility(Ability):
         power = self.get_power(game.esper_level)
         self._rows_to_select = power.get("rows", 1)
         self._selected_rows = []
+        game.swing_playing = True
         game.char_panel.play_swing_animation(
             callback=lambda: game.start_row_select(self)
         )
@@ -153,7 +154,7 @@ class BatSwingAbility(Ability):
         game.score += total_gained
         game.abilities.add_charge(total_gained)
         game._collapse_empty()
-        game._check_level_up()
+        game._check_boss_trigger()
 
         # цепная реакция
         full = [r for r in range(game.rows) if all(game.board[r])]
@@ -208,41 +209,36 @@ class ImagineBreakerAbility(Ability):
         return f"Убирает {n} цвета с поля"
 
     def activate(self, game):
-        import random
+        """Переводит игру в режим выбора цвета."""
         power = self.get_power(game.esper_level)
-        num_colors = power.get("colors", 1)
+        self._colors_to_select = power.get("colors", 1)
+        self._selected_colors = []
+        game.start_color_select(self)
 
-        # найти все цвета на поле
-        colors_on_board = set()
-        for r in range(game.rows):
-            for c in range(game.cols):
-                if game.board[r][c]:
-                    colors_on_board.add(game.board[r][c])
+    def on_color_selected(self, game, color):
+        """Вызывается когда игрок кликнул на блок."""
+        if color in self._selected_colors:
+            return
+        self._selected_colors.append(color)
 
-        if not colors_on_board:
-            game.abilities.finish_instant()
+        if len(self._selected_colors) < self._colors_to_select:
+            # нужно выбрать ещё цветов — вернуться в режим выбора
+            game.start_color_select(self)
             return
 
-        # выбрать случайные цвета (до num_colors)
-        chosen = random.sample(list(colors_on_board),
-                               min(num_colors, len(colors_on_board)))
-
-        # уничтожить все блоки этих цветов
+        # все цвета выбраны — уничтожить
         destroyed = 0
         for r in range(game.rows):
             for c in range(game.cols):
-                if game.board[r][c] in chosen:
+                if game.board[r][c] in self._selected_colors:
                     game.board[r][c] = None
                     destroyed += 1
 
-        # очки: 10 за каждый уничтоженный блок
         gained = destroyed * 10
         game.score += gained
         game.abilities.add_charge(gained)
         game._collapse_empty()
-        game._check_level_up()
-
-        game.abilities.finish_instant()
+        game._check_boss_trigger()
 
         # цепная реакция
         full = [r for r in range(game.rows) if all(game.board[r])]

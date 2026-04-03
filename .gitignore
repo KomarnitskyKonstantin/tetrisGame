@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+records.json
+*.spec
+build/
+dist/
+tetrisGame/
