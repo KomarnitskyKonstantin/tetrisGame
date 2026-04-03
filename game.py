@@ -3,8 +3,8 @@ game.py — Основная игровая логика.
 """
 import tkinter as tk
 import random
-from config import (SZ, SHAPES, COLORS, ESPER_LEVELS, LINE_SCORES, font_sc, sc,
-                    HARD_SHAPES, HARD_SHAPE_CHANCE, INDESTRUCTIBLE,
+from config import (SZ, SHAPES, COLORS, ESPER_LEVELS, LINE_SCORES, LEVEL_SCORE_MULT,
+                    font_sc, sc, HARD_SHAPES, HARD_SHAPE_CHANCE, INDESTRUCTIBLE,
                     INDESTRUCTIBLE_COLOR, INDESTRUCTIBLE_OUTLINE, BOSS_TIMER)
 from hud import HUD
 from animations import lightning_anim
@@ -277,15 +277,16 @@ class Tetris:
             del self.board[r]
             self.board.insert(0, [None] * self.cols)
         if self.last_cleared:
-            self.combo_lines += lines
+            self.combo_lines += 1
         else:
-            self.combo_lines = lines
+            self.combo_lines = 1
         self.last_cleared = True
         self.max_combo = max(self.max_combo, self.combo_lines)
 
         base = LINE_SCORES.get(lines, 1000)
-        mult = self.combo_lines if self.combo_lines > lines else 1
-        gained = base * mult
+        mult = self.combo_lines
+        level_mult = LEVEL_SCORE_MULT.get(self.esper_level, 1.0)
+        gained = int(base * mult * level_mult)
         self.score += gained
         self.level_score += gained
         self.abilities.add_charge(gained)
