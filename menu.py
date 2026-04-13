@@ -1,158 +1,289 @@
 """
-menu.py — Главное меню (1200×1000).
+menu.py — Главное меню.
+
+ОТЛИЧИЕ ОТ tkinter-версии:
+  В tkinter Menu создавал Frame с виджетами (Label, Button, Scale).
+  В pygame MenuScreen — класс-экран с handle_events/update/draw.
+
+  Интерактивные элементы:
+    - Кнопки ◀/▶ для выбора уровня (pygame.Rect + collidepoint)
+    - Кнопки ◀/▶ для регулировки громкости
+    - Кнопки «Начать», «Рекорды», «Выйти»
+    - Превью персонажа (MenuCharacterPreview из characters.py)
+
+  RecordsWindow → RecordsScreen (модальный экран поверх меню)
 """
-import tkinter as tk
+import pygame
+import sys
 from config import (ESPER_MIN, ESPER_MAX, ESPER_LEVELS,
                     DEFAULT_COLS, DEFAULT_ROWS, DEFAULT_ESPER,
-                    font_sc, sc)
-from records import RecordsWindow
+                    SCREEN_W, SCREEN_H)
+from records import RecordsScreen
 from characters import MenuCharacterPreview
 
-# ── размеры меню ──
-MENU_W = 1400
-MENU_H = 1000
 
+class MenuScreen:
+    """
+    Главное меню.
 
-class Menu:
-    def __init__(self, parent, bg_photo, on_start, records_mgr, music=None):
-        self.parent = parent
-        self.on_start = on_start
+    Возвращает из handle_events():
+      None          — остаться в меню
+      "splash"      — не используется
+      "quit"        — выйти из игры
+      dict          — начать игру: {"state": "game", "cols":..., "rows":..., ...}
+    """
+
+    def __init__(self, bg_surf=None, records_mgr=None, music=None):
+        self._bg = bg_surf
         self.records_mgr = records_mgr
         self.music = music
+
         self.cols = DEFAULT_COLS
         self.rows = DEFAULT_ROWS
         self.esper = DEFAULT_ESPER
 
-        self.frame = tk.Frame(parent, bg="#0a0a1a")
-        self.frame.pack(fill="both", expand=True)
+        # Шрифты
+        self._font_title = pygame.font.SysFont("Arial", 52, bold=True)
+        self._font_sub = pygame.font.SysFont("Arial", 18)
+        self._font_label = pygame.font.SysFont("Arial", 16)
+        self._font_val = pygame.font.SysFont("Consolas", 22, bold=True)
+        self._font_btn = pygame.font.SysFont("Arial", 20, bold=True)
+        self._font_btn_sm = pygame.font.SysFont("Arial", 16, bold=True)
+        self._font_bar = pygame.font.SysFont("Consolas", 14)
+        self._font_hint = pygame.font.SysFont("Arial", 13)
 
-        # ── фон-баннер сверху ──
-        bw, bh = sc(MENU_W), sc(280)
-        if bg_photo:
-            bg_cv = tk.Canvas(self.frame, width=bw, height=bh, highlightthickness=0)
-            bg_cv.pack()
-            bg_cv.create_image(bw // 2, bh // 2, anchor="center", image=bg_photo)
-            bg_cv.create_rectangle(0, 0, bw, bh, fill="black", stipple="gray25")
-            bg_cv.create_text(bw // 2, sc(60), text="ТЕТРИС",
-                              font=("Arial", font_sc(42), "bold"), fill="#00d4ff")
-            bg_cv.create_text(bw // 2, sc(105), text="A C A D E M Y   C I T Y",
-                              font=("Arial", font_sc(16)), fill="#ffd700")
-            bg_cv.create_line(bw // 2 - sc(200), sc(130),
-                              bw // 2 + sc(200), sc(130), fill="#00d4ff", width=2)
+        # Объём музыки (0–10)
+        if music and music.is_available():
+            self._vol_val = int(music.get_volume() * 10)
         else:
-            tk.Label(self.frame, text="ТЕТРИС", font=("Arial", font_sc(42), "bold"),
-                     fg="#00d4ff", bg="#0a0a1a").pack(pady=(sc(30), sc(10)))
+            self._vol_val = 5
 
-        # ── основной контейнер: настройки слева + персонаж справа ──
-        body = tk.Frame(self.frame, bg="#0a0a1a")
-        body.pack(fill="both", expand=True, padx=sc(30), pady=(sc(10), sc(5)))
+        # Позиции элементов управления
+        # Левая колонка: x=60..420
+        # Правая колонка (персонаж): x=460..700
+        self._left_x = 60
+        self._settings_y = 200   # Y начала блока настроек
 
-        # ── левая колонка: настройки + кнопки ──
-        left = tk.Frame(body, bg="#0a0a1a")
-        left.pack(side="left", fill="y", padx=(sc(20), sc(10)))
+        # Кнопки управления уровнем
+        ctrl_y = self._settings_y + 10
+        self._btn_esper_l = pygame.Rect(self._left_x + 130, ctrl_y, 36, 36)
+        self._btn_esper_r = pygame.Rect(self._left_x + 200, ctrl_y, 36, 36)
 
-        settings = tk.Frame(left, bg="#16213e", padx=sc(35), pady=sc(20))
-        settings.pack(pady=(sc(5), sc(10)))
+        # Кнопки громкости
+        vol_y = ctrl_y + 60
+        self._btn_vol_l = pygame.Rect(self._left_x + 130, vol_y, 36, 36)
+        self._btn_vol_r = pygame.Rect(self._left_x + 200, vol_y, 36, 36)
 
-        self.lbl_esper = self._row(settings, "Уровень:", self.esper, "#ffd700", "esper")
+        # Основные кнопки
+        main_y = self._settings_y + 180
+        btn_w, btn_h = 280, 52
+        bx = self._left_x
+        self._btn_start = pygame.Rect(bx, main_y, btn_w, btn_h)
+        self._btn_records = pygame.Rect(bx, main_y + 65, btn_w, 44)
+        self._btn_quit = pygame.Rect(bx, main_y + 120, btn_w, 44)
 
-        self.esper_bar = tk.Label(settings, font=("Consolas", font_sc(12)),
-                                  fg="#ffd700", bg="#16213e")
-        self.esper_bar.pack(pady=(sc(4), 0))
-        self._update_esper_bar()
+        # Превью персонажа (правая часть экрана)
+        preview_x = 500
+        preview_y = self._settings_y - 20
+        self._char_preview = MenuCharacterPreview(preview_x, preview_y, self.esper)
 
-        if self.music and self.music.is_available():
-            tk.Frame(settings, bg="#333", height=1).pack(fill="x", pady=(sc(10), sc(6)))
-            vr = tk.Frame(settings, bg="#16213e")
-            vr.pack(fill="x", pady=sc(4))
-            tk.Label(vr, text="🔊 Музыка:", font=("Arial", font_sc(13)), fg="white",
-                     bg="#16213e", width=10, anchor="w").pack(side="left")
-            self.vol_val = int(self.music.get_volume() * 10)
-            self.lbl_vol = tk.Label(vr, text=str(self.vol_val),
-                                    font=("Consolas", font_sc(16), "bold"),
-                                    fg="#00ff88", bg="#16213e", width=4)
-            self.lbl_vol.pack(side="left", padx=sc(5))
-            tk.Button(vr, text="◀", font=("Arial", font_sc(12), "bold"), bg="#2c3e50",
-                      fg="white", relief="flat", padx=sc(8),
-                      command=lambda: self._adj_vol(-1)).pack(side="left", padx=3)
-            tk.Button(vr, text="▶", font=("Arial", font_sc(12), "bold"), bg="#2c3e50",
-                      fg="white", relief="flat", padx=sc(8),
-                      command=lambda: self._adj_vol(1)).pack(side="left", padx=3)
-            self.vol_bar = tk.Label(settings, font=("Consolas", font_sc(11)),
-                                    fg="#00ff88", bg="#16213e")
-            self.vol_bar.pack(pady=(2, 0))
-            self._update_vol_bar()
+        # Модальный экран рекордов (None если не открыт)
+        self._records_screen = None
 
-        # кнопки
-        btn = tk.Frame(left, bg="#0a0a1a")
-        btn.pack(pady=sc(15))
-        tk.Button(btn, text="⚡  Начать игру", font=("Arial", font_sc(18), "bold"),
-                  bg="#27ae60", fg="white", activebackground="#2ecc71",
-                  relief="flat", padx=sc(35), pady=sc(12), cursor="hand2",
-                  command=self._start).pack(pady=sc(6))
-        tk.Button(btn, text="🏆  Рекорды", font=("Arial", font_sc(15), "bold"),
-                  bg="#2c3e50", fg="#ffd700", activebackground="#34495e",
-                  relief="flat", padx=sc(35), pady=sc(8), cursor="hand2",
-                  command=self._show_records).pack(pady=sc(6))
-        tk.Button(btn, text="🚪  Выйти", font=("Arial", font_sc(15)),
-                  bg="#c0392b", fg="white", activebackground="#e74c3c",
-                  relief="flat", padx=sc(35), pady=sc(8), cursor="hand2",
-                  command=parent.destroy).pack(pady=sc(6))
+    def handle_events(self, events):
+        """
+        Обработать события.
 
-        tk.Label(left, text="← → ↑ ↓ / WASD — управление\nПробел — сброс   B — способность",
-                 font=("Arial", font_sc(10)), fg="#555", bg="#0a0a1a",
-                 justify="center").pack(pady=(sc(5), 0))
+        Возвращает:
+          None         — остаться в меню
+          "quit"       — выйти
+          dict         — запустить игру
+        """
+        # Если открыт экран рекордов — отдаём события ему
+        if self._records_screen:
+            result = self._records_screen.handle_events(events)
+            if result == "close":
+                self._records_screen = None
+            return None
 
-        # ── правая колонка: выбор персонажа ──
-        right = tk.Frame(body, bg="#0a0a1a")
-        right.pack(side="left", fill="both", expand=True, padx=(sc(10), sc(20)))
+        # Передать события превью персонажа (кнопки ◀ ▶)
+        self._char_preview.handle_events(events)
 
-        tk.Label(right, text="За какого эспера хотите играть?",
-                 font=("Georgia", font_sc(16), "bold"), fg="#00d4ff",
-                 bg="#0a0a1a").pack(pady=(sc(5), sc(10)))
+        for event in events:
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_RETURN:
+                    return self._make_start()
+                if event.key == pygame.K_ESCAPE:
+                    return "quit"
 
-        self.char_preview = MenuCharacterPreview(right, parent, self.esper)
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                pos = event.pos
 
-    def _row(self, parent, label, initial, color, param):
-        r = tk.Frame(parent, bg="#16213e")
-        r.pack(fill="x", pady=sc(5))
-        tk.Label(r, text=label, font=("Arial", font_sc(14)), fg="white",
-                 bg="#16213e", width=10, anchor="w").pack(side="left")
-        lbl = tk.Label(r, text=str(initial), font=("Consolas", font_sc(16), "bold"),
-                       fg=color, bg="#16213e", width=4)
-        lbl.pack(side="left", padx=sc(8))
-        tk.Button(r, text="◀", font=("Arial", font_sc(12), "bold"), bg="#2c3e50", fg="white",
-                  relief="flat", padx=sc(8), command=lambda: self._adj(param, -1)).pack(side="left", padx=3)
-        tk.Button(r, text="▶", font=("Arial", font_sc(12), "bold"), bg="#2c3e50", fg="white",
-                  relief="flat", padx=sc(8), command=lambda: self._adj(param, 1)).pack(side="left", padx=3)
-        return lbl
+                # Уровень эспера ◀ ▶
+                if self._btn_esper_l.collidepoint(pos):
+                    self._adj_esper(-1)
+                elif self._btn_esper_r.collidepoint(pos):
+                    self._adj_esper(1)
 
-    def _adj(self, param, delta):
-        if param == "esper":
-            self.esper = max(ESPER_MIN, min(ESPER_MAX, self.esper + delta))
-            self.lbl_esper.config(text=str(self.esper))
-            self._update_esper_bar()
-            # обновить список персонажей для нового уровня
-            self.char_preview.set_level(self.esper)
+                # Громкость ◀ ▶
+                elif self._btn_vol_l.collidepoint(pos):
+                    self._adj_vol(-1)
+                elif self._btn_vol_r.collidepoint(pos):
+                    self._adj_vol(1)
 
-    def _update_esper_bar(self):
-        filled = "▰" * (self.esper + 1) + "▱" * (ESPER_MAX - self.esper)
-        lvl = ESPER_LEVELS.get(self.esper, {})
-        self.esper_bar.config(text=f"{filled}  {lvl.get('label', '')}")
+                # Кнопки действий
+                elif self._btn_start.collidepoint(pos):
+                    return self._make_start()
+                elif self._btn_records.collidepoint(pos):
+                    if self.records_mgr:
+                        self._records_screen = RecordsScreen(self.records_mgr)
+                elif self._btn_quit.collidepoint(pos):
+                    return "quit"
+
+        return None
+
+    def _adj_esper(self, delta):
+        """Изменить уровень эспера."""
+        self.esper = max(ESPER_MIN, min(ESPER_MAX, self.esper + delta))
+        # Обновить список персонажей для нового уровня
+        self._char_preview.set_level(self.esper)
 
     def _adj_vol(self, delta):
-        self.vol_val = max(0, min(10, self.vol_val + delta))
-        self.music.set_volume(self.vol_val / 10.0)
-        self.lbl_vol.config(text=str(self.vol_val))
-        self._update_vol_bar()
+        """Изменить громкость музыки."""
+        if self.music and self.music.is_available():
+            self._vol_val = max(0, min(10, self._vol_val + delta))
+            self.music.set_volume(self._vol_val / 10.0)
 
-    def _update_vol_bar(self):
-        filled = "▰" * self.vol_val + "▱" * (10 - self.vol_val)
-        self.vol_bar.config(text=f"{filled}  {'ВЫКЛ' if self.vol_val == 0 else ''}")
+    def _make_start(self):
+        """Сформировать словарь для запуска игры."""
+        char_index = self._char_preview.get_char_index()
+        return {
+            "state": "game",
+            "cols": self.cols,
+            "rows": self.rows,
+            "esper": self.esper,
+            "char_index": char_index,
+        }
 
-    def _start(self):
-        char_index = self.char_preview.get_char_index()
-        self.on_start(self.cols, self.rows, self.esper, char_index)
+    def update(self, dt):
+        """Обновить превью персонажа."""
+        self._char_preview.update(dt)
 
-    def _show_records(self):
-        RecordsWindow(self.parent, self.records_mgr)
+    def draw(self, screen):
+        """Нарисовать меню."""
+        # Фон
+        if self._bg:
+            scaled = pygame.transform.scale(self._bg, (SCREEN_W, SCREEN_H))
+            screen.blit(scaled, (0, 0))
+            # Затемнение 50%
+            dark = pygame.Surface((SCREEN_W, SCREEN_H), pygame.SRCALPHA)
+            dark.fill((0, 0, 10, 128))
+            screen.blit(dark, (0, 0))
+        else:
+            screen.fill((10, 10, 26))
+
+        # Заголовок
+        title_surf = self._font_title.render("ТЕТРИС", True, (0, 212, 255))
+        screen.blit(title_surf, (self._left_x, 60))
+
+        sub_surf = self._font_sub.render("A C A D E M Y   C I T Y", True, (255, 215, 0))
+        screen.blit(sub_surf, (self._left_x, 120))
+
+        # Декоративная линия под заголовком
+        pygame.draw.line(screen, (0, 212, 255),
+                         (self._left_x, 150), (self._left_x + 380, 150), 2)
+
+        # ── Блок настроек ──
+        sy = self._settings_y
+
+        # Уровень эспера
+        self._draw_ctrl_row(screen, sy,
+                            "Уровень эспера:", str(self.esper),
+                            self._btn_esper_l, self._btn_esper_r,
+                            val_color=(255, 215, 0))
+
+        # Полоска эспера
+        filled = "▰" * (self.esper + 1) + "▱" * (ESPER_MAX - self.esper)
+        lvl_info = ESPER_LEVELS.get(self.esper, {})
+        bar_text = f"{filled}  {lvl_info.get('label', '')}"
+        bar_surf = self._font_bar.render(bar_text, True, (255, 215, 0))
+        screen.blit(bar_surf, (self._left_x, sy + 40))
+
+        # Громкость (если звук доступен)
+        if self.music and self.music.is_available():
+            vol_y = sy + 60
+            self._draw_ctrl_row(screen, vol_y,
+                                "Музыка:", str(self._vol_val),
+                                self._btn_vol_l, self._btn_vol_r,
+                                val_color=(0, 255, 136))
+            vol_filled = "▰" * self._vol_val + "▱" * (10 - self._vol_val)
+            vol_bar_text = f"{vol_filled}  {'ВЫКЛ' if self._vol_val == 0 else ''}"
+            vol_bar_surf = self._font_bar.render(vol_bar_text, True, (0, 255, 136))
+            screen.blit(vol_bar_surf, (self._left_x, vol_y + 40))
+
+        # ── Кнопки действий ──
+        mouse = pygame.mouse.get_pos()
+
+        # «Начать игру»
+        start_color = (46, 204, 113) if self._btn_start.collidepoint(mouse) else (39, 174, 96)
+        pygame.draw.rect(screen, start_color, self._btn_start, border_radius=10)
+        start_surf = self._font_btn.render("Начать игру", True, (255, 255, 255))
+        screen.blit(start_surf, (self._btn_start.centerx - start_surf.get_width() // 2,
+                                  self._btn_start.centery - start_surf.get_height() // 2))
+
+        # «Рекорды»
+        rec_color = (68, 88, 120) if self._btn_records.collidepoint(mouse) else (44, 62, 80)
+        pygame.draw.rect(screen, rec_color, self._btn_records, border_radius=8)
+        rec_surf = self._font_btn_sm.render("Рекорды", True, (255, 215, 0))
+        screen.blit(rec_surf, (self._btn_records.centerx - rec_surf.get_width() // 2,
+                                self._btn_records.centery - rec_surf.get_height() // 2))
+
+        # «Выйти»
+        quit_color = (210, 70, 60) if self._btn_quit.collidepoint(mouse) else (192, 57, 43)
+        pygame.draw.rect(screen, quit_color, self._btn_quit, border_radius=8)
+        quit_surf = self._font_btn_sm.render("Выйти", True, (255, 255, 255))
+        screen.blit(quit_surf, (self._btn_quit.centerx - quit_surf.get_width() // 2,
+                                 self._btn_quit.centery - quit_surf.get_height() // 2))
+
+        # ── Подсказка по управлению ──
+        hint = "WASD / стрелки — управление  |  Пробел — сброс  |  B — способность"
+        hint_surf = self._font_hint.render(hint, True, (85, 85, 85))
+        screen.blit(hint_surf, (self._left_x, SCREEN_H - 40))
+
+        # ── Превью персонажа (правая часть) ──
+        # Заголовок «За кого играть?»
+        char_title = self._font_label.render("За какого эспера играть?",
+                                              True, (0, 212, 255))
+        screen.blit(char_title, (490, self._settings_y - 50))
+        self._char_preview.draw(screen)
+
+        # ── Модальный экран рекордов ──
+        if self._records_screen:
+            self._records_screen.draw(screen)
+
+    def _draw_ctrl_row(self, screen, y, label, value, btn_l, btn_r, val_color=(255, 255, 255)):
+        """Нарисовать строку управления: [Метка]  [◀]  [Значение]  [▶]."""
+        mouse = pygame.mouse.get_pos()
+
+        # Метка
+        lbl_surf = self._font_label.render(label, True, (200, 200, 200))
+        screen.blit(lbl_surf, (self._left_x, y + 8))
+
+        # Кнопка ◀
+        l_color = (80, 100, 130) if btn_l.collidepoint(mouse) else (44, 62, 80)
+        pygame.draw.rect(screen, l_color, btn_l, border_radius=6)
+        l_surf = self._font_btn_sm.render("<", True, (255, 255, 255))
+        screen.blit(l_surf, (btn_l.centerx - l_surf.get_width() // 2,
+                              btn_l.centery - l_surf.get_height() // 2))
+
+        # Значение
+        val_surf = self._font_val.render(value, True, val_color)
+        val_x = btn_l.right + 8
+        screen.blit(val_surf, (val_x, y + 4))
+
+        # Кнопка ▶
+        r_color = (80, 100, 130) if btn_r.collidepoint(mouse) else (44, 62, 80)
+        pygame.draw.rect(screen, r_color, btn_r, border_radius=6)
+        r_surf = self._font_btn_sm.render(">", True, (255, 255, 255))
+        screen.blit(r_surf, (btn_r.centerx - r_surf.get_width() // 2,
+                              btn_r.centery - r_surf.get_height() // 2))

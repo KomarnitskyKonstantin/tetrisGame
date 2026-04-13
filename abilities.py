@@ -1,17 +1,19 @@
 """
 abilities.py — Система способностей с прокачкой по уровню эспера.
 
-СИСТЕМА ПРОКАЧКИ:
-Каждая способность имеет словарь POWER_BY_LEVEL — что меняется на каждом уровне.
-Метод get_power(level) возвращает параметры для текущего уровня.
+ОТЛИЧИЕ ОТ tkinter-версии:
+  Метод draw_piece() раньше принимал Canvas (cv) и рисовал через cv.create_rectangle().
+  Теперь он принимает pygame.Surface (screen) и рисует через pygame.draw.rect().
 
-КАК ДОБАВИТЬ НОВУЮ СПОСОБНОСТЬ:
-1. Создай класс-наследник Ability
-2. Определи POWER_BY_LEVEL с параметрами для каждого уровня
-3. Используй self.get_power(game.esper_level) в activate/on_land
-4. Добавь в CHAR_ABILITY_MAP
+  Это изменение нужно потому что pygame не использует Canvas — весь рисунок
+  происходит непосредственно на Surface (поверхности).
+
+СИСТЕМА ПРОКАЧКИ:
+  Каждая способность имеет словарь POWER_BY_LEVEL — что меняется на каждом уровне.
+  Метод get_power(level) возвращает параметры для текущего уровня.
 """
-from config import SZ, font_sc, sc, LINE_SCORES
+import pygame
+from config import SZ, LINE_SCORES
 
 
 class Ability:
@@ -26,8 +28,6 @@ class Ability:
     piece_shape = [(0, 0)]
     instant = False
 
-    # ── прокачка: уровень → параметры ──
-    # переопредели в наследнике
     POWER_BY_LEVEL = {
         0: {}, 1: {}, 2: {}, 3: {}, 4: {}, 5: {},
     }
@@ -49,11 +49,40 @@ class Ability:
     def on_land(self, game, cx, cy):
         pass
 
-    def draw_piece(self, cv, x, y):
-        cv.create_rectangle(x, y, x + SZ, y + SZ,
-                            fill="#111111", outline=self.color_ready, width=2)
-        cv.create_text(x + SZ // 2, y + SZ // 2,
-                       text=self.icon, font=("Arial", max(8, SZ // 2)))
+    def draw_piece(self, screen, x, y):
+        """
+        Нарисовать клетку способности на pygame-поверхности.
+
+        БЫЛО (tkinter):
+          cv.create_rectangle(x, y, x+SZ, y+SZ, fill="#111111", outline=self.color_ready)
+          cv.create_text(x + SZ//2, y + SZ//2, text=self.icon)
+
+        СТАЛО (pygame):
+          pygame.draw.rect() рисует прямоугольник.
+          Текст рисуем через pygame.font.
+          Иконки (эмодзи) pygame не умеет рисовать стандартно — рисуем букву.
+        """
+        # Фон клетки
+        pygame.draw.rect(screen, pygame.Color("#111111"),
+                         (x, y, SZ, SZ))
+        # Рамка цветом способности
+        try:
+            border_color = pygame.Color(self.color_ready)
+        except Exception:
+            border_color = pygame.Color(255, 68, 68)
+        pygame.draw.rect(screen, border_color,
+                         (x, y, SZ, SZ), 2)
+
+        # Иконка (первый символ, т.к. pygame плохо рендерит эмодзи)
+        try:
+            font = pygame.font.SysFont("Arial", max(8, SZ // 2))
+            # Используем первый ASCII-символ иконки или '?'
+            icon_char = self.icon[0] if self.icon else "?"
+            icon_surf = font.render(icon_char, True, (255, 255, 255))
+            screen.blit(icon_surf, (x + SZ // 2 - icon_surf.get_width() // 2,
+                                    y + SZ // 2 - icon_surf.get_height() // 2))
+        except Exception:
+            pass
 
 
 # ══════════════════════════════════════
@@ -61,28 +90,26 @@ class Ability:
 # ══════════════════════════════════════
 
 class BombAbility(Ability):
-    """Бомба — очищает область вокруг точки приземления.
-    Прокачка: радиус взрыва растёт с уровнем."""
+    """Бомба — очищает область вокруг точки приземления."""
     name = "Бомба"
-    icon = "💣"
+    icon = "B"
     color = "#ff8844"
     color_ready = "#ff4444"
     cost = 3000
 
-    # radius: сколько клеток в каждую сторону от центра
     POWER_BY_LEVEL = {
-        0: {"radius": 2},   # 4×4
-        1: {"radius": 2},   # 4×4
-        2: {"radius": 2},   # 5×5
-        3: {"radius": 3},   # 6×6
-        4: {"radius": 3},   # 6×6
-        5: {"radius": 4},   # 8×8
+        0: {"radius": 2},
+        1: {"radius": 2},
+        2: {"radius": 2},
+        3: {"radius": 3},
+        4: {"radius": 3},
+        5: {"radius": 4},
     }
 
     def get_description(self, level):
         r = self.get_power(level).get("radius", 2)
         size = r * 2
-        return f"Взрыв {size}×{size}"
+        return f"Взрыв {size}x{size}"
 
     def on_land(self, game, cx, cy):
         r = self.get_power(game.esper_level).get("radius", 2)
@@ -98,22 +125,21 @@ class BombAbility(Ability):
 # ══════════════════════════════════════
 
 class BatSwingAbility(Ability):
-    """Удар битой — уничтожает строки на выбор игрока.
-    Прокачка: количество строк растёт с уровнем."""
+    """Удар битой — уничтожает строки на выбор игрока."""
     name = "Удар битой"
-    icon = "🏏"
+    icon = "S"
     color = "#e84393"
     color_ready = "#fd79a8"
     cost = 2500
     instant = True
 
     POWER_BY_LEVEL = {
-        0: {"rows": 1},   # 1 строка
-        1: {"rows": 2},   # 2 строки
-        2: {"rows": 3},   # 3 строки
-        3: {"rows": 4},   # 4 строки
-        4: {"rows": 5},   # 5 строк
-        5: {"rows": 6},   # 6 строк
+        0: {"rows": 1},
+        1: {"rows": 2},
+        2: {"rows": 3},
+        3: {"rows": 4},
+        4: {"rows": 5},
+        5: {"rows": 6},
     }
 
     def get_description(self, level):
@@ -125,6 +151,8 @@ class BatSwingAbility(Ability):
         power = self.get_power(game.esper_level)
         self._rows_to_select = power.get("rows", 1)
         self._selected_rows = []
+        # В pygame-версии: play_swing_animation запускает анимацию через update(),
+        # а не через after(). Callback будет вызван когда анимация закончится.
         game.swing_playing = True
         game.char_panel.play_swing_animation(
             callback=lambda: game.start_row_select(self)
@@ -135,16 +163,14 @@ class BatSwingAbility(Ability):
         if not (0 <= row < game.rows):
             return
         if row in self._selected_rows:
-            return  # уже выбрана
+            return
 
         self._selected_rows.append(row)
 
         if len(self._selected_rows) < self._rows_to_select:
-            # нужно выбрать ещё — обновить отрисовку
-            game.draw()
-            return
+            return  # ждём следующего клика
 
-        # все строки выбраны — уничтожить
+        # Все строки выбраны — уничтожить
         total_gained = 0
         for r in self._selected_rows:
             if 0 <= r < game.rows:
@@ -156,24 +182,22 @@ class BatSwingAbility(Ability):
         game._collapse_empty()
         game._check_boss_trigger()
 
-        # цепная реакция
+        # Цепная реакция
         full = [r for r in range(game.rows) if all(game.board[r])]
         if full:
             game.animating = True
             game.pending_full = full
             game.pending_lines = len(full)
-            from animations import lightning_anim
-            lightning_anim(game, full, 0)
+            game.anim_rows = full
+            game.anim_frame = 0
+            game.anim_timer = 0
             return
-        game.update_hud()
-        game.draw()
+        game.draw_flag = True
 
     def get_selected_rows(self):
-        """Для отрисовки — какие строки уже выбраны."""
         return getattr(self, '_selected_rows', [])
 
     def get_rows_remaining(self):
-        """Сколько ещё строк нужно выбрать."""
         total = getattr(self, '_rows_to_select', 1)
         selected = len(getattr(self, '_selected_rows', []))
         return max(0, total - selected)
@@ -184,22 +208,21 @@ class BatSwingAbility(Ability):
 # ══════════════════════════════════════
 
 class ImagineBreakerAbility(Ability):
-    """Imagine Breaker — уничтожает все блоки одного цвета.
-    Прокачка: количество цветов растёт с уровнем."""
+    """Imagine Breaker — уничтожает все блоки одного цвета."""
     name = "Imagine Breaker"
-    icon = "✋"
+    icon = "I"
     color = "#6c5ce7"
     color_ready = "#a29bfe"
     cost = 3000
     instant = True
 
     POWER_BY_LEVEL = {
-        0: {"colors": 1},   # 1 цвет
-        1: {"colors": 1},   # 1 цвет
-        2: {"colors": 2},   # 2 цвета
-        3: {"colors": 2},   # 2 цвета
-        4: {"colors": 3},   # 3 цвета
-        5: {"colors": 3},   # 3 цвета
+        0: {"colors": 1},
+        1: {"colors": 1},
+        2: {"colors": 2},
+        3: {"colors": 2},
+        4: {"colors": 3},
+        5: {"colors": 3},
     }
 
     def get_description(self, level):
@@ -222,11 +245,10 @@ class ImagineBreakerAbility(Ability):
         self._selected_colors.append(color)
 
         if len(self._selected_colors) < self._colors_to_select:
-            # нужно выбрать ещё цветов — вернуться в режим выбора
             game.start_color_select(self)
             return
 
-        # все цвета выбраны — уничтожить
+        # Все цвета выбраны — уничтожить
         destroyed = 0
         for r in range(game.rows):
             for c in range(game.cols):
@@ -240,17 +262,17 @@ class ImagineBreakerAbility(Ability):
         game._collapse_empty()
         game._check_boss_trigger()
 
-        # цепная реакция
+        # Цепная реакция
         full = [r for r in range(game.rows) if all(game.board[r])]
         if full:
             game.animating = True
             game.pending_full = full
             game.pending_lines = len(full)
-            from animations import lightning_anim
-            lightning_anim(game, full, 0)
+            game.anim_rows = full
+            game.anim_frame = 0
+            game.anim_timer = 0
             return
-        game.update_hud()
-        game.draw()
+        game.draw_flag = True
 
 
 # ══════════════════════════════════════
@@ -300,7 +322,6 @@ class AbilityManager:
             self.ability = cls()
 
     def get_description(self):
-        """Описание с учётом текущего уровня."""
         if self.ability:
             return self.ability.get_description(self.esper_level)
         return ""
@@ -331,9 +352,14 @@ class AbilityManager:
         self.ability.on_land(game, cx, cy)
         self.active = False
 
-    def draw_piece(self, cv, x, y):
+    def draw_piece(self, screen, x, y):
+        """
+        Нарисовать клетку способности.
+        БЫЛО: draw_piece(cv, x, y) — cv это tkinter Canvas
+        СТАЛО: draw_piece(screen, x, y) — screen это pygame.Surface
+        """
         if self.ability:
-            self.ability.draw_piece(cv, x, y)
+            self.ability.draw_piece(screen, x, y)
 
     def can_rotate(self):
         return self.ability.can_rotate if self.ability else False

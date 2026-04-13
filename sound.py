@@ -1,7 +1,11 @@
 """
 sound.py — Фоновая музыка: меню и игра.
 
-Использует pygame.mixer (только звуковую подсистему, без окна pygame).
+Использует pygame.mixer (звуковую подсистему pygame).
+В pygame-версии mixer.init() НЕ вызывается отдельно здесь — он инициализируется
+вместе с pygame.init() в main.py. Это отличие от tkinter-версии, где mixer.init()
+вызывался в этом файле независимо.
+
 Если pygame не установлен — игра работает без звука, ошибок не будет.
 
 Файлы музыки кладутся в assets/sounds/:
@@ -12,11 +16,12 @@ sound.py — Фоновая музыка: меню и игра.
 import os
 from config import MUSIC_MENU, MUSIC_GAME, MUSIC_VOLUME
 
-# ── пробуем инициализировать pygame.mixer ──
+# ── пробуем получить доступ к pygame.mixer ──
+# Мы НЕ инициализируем mixer здесь — это делает main.py через pygame.init()
 _mixer = None
 try:
     import pygame
-    pygame.mixer.init(frequency=44100, size=-16, channels=2, buffer=512)
+    # Просто импортируем — инициализация будет в main.py
     _mixer = pygame.mixer
 except Exception:
     pass
@@ -35,13 +40,17 @@ class MusicManager:
     """
 
     def __init__(self):
-        self._current = None
+        self._current = None   # текущий тег трека ("menu" или "game")
         self._volume = MUSIC_VOLUME
-        if _mixer:
-            _mixer.music.set_volume(self._volume)
 
     def is_available(self):
-        return _mixer is not None
+        """Проверить, доступен ли pygame.mixer."""
+        if _mixer is None:
+            return False
+        try:
+            return _mixer.get_init() is not None
+        except Exception:
+            return False
 
     def play_menu(self):
         self._play(MUSIC_MENU, "menu")
@@ -50,13 +59,15 @@ class MusicManager:
         self._play(MUSIC_GAME, "game")
 
     def stop(self):
-        if _mixer:
+        """Остановить музыку с плавным затуханием."""
+        if self.is_available():
             _mixer.music.fadeout(500)
             self._current = None
 
     def set_volume(self, vol):
+        """Установить громкость (0.0 — 1.0)."""
         self._volume = max(0.0, min(1.0, vol))
-        if _mixer:
+        if self.is_available():
             _mixer.music.set_volume(self._volume)
 
     def get_volume(self):
@@ -64,10 +75,10 @@ class MusicManager:
 
     def _play(self, path, tag):
         """Запустить трек, если он не играет сейчас."""
-        if not _mixer:
+        if not self.is_available():
             return
         if self._current == tag:
-            return  # уже играет
+            return  # уже играет — ничего не делаем
         if not os.path.exists(path):
             return  # файл не найден — молча пропускаем
         try:

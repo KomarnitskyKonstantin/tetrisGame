@@ -2,41 +2,42 @@
 bossfight.py — Система босс-раундов.
 
 Босс появляется когда набраны очки для перехода на следующий уровень.
-Для победы нужно сжечь N линий (= HP босса).
+Для победы нужно нанести N очков урона (= HP босса).
 После победы — уровень повышается.
 
-КАК ДОБАВИТЬ БОССА:
-1. Добавь запись в BOSS_DATA: уровень → {name, hp, image}
-2. Для привязки к персонажу — добавь в CHAR_BOSS_MAP
-3. Положи картинку в assets/images/bosses/
+ОТЛИЧИЕ ОТ tkinter-версии:
+  BossHPBar раньше был виджетом tkinter (tk.Frame + tk.Canvas + tk.Label).
+  Теперь это класс с методом draw(screen, x, y, w, h), который рисует
+  полоску здоровья прямо на pygame.Surface.
+
+  Нет show()/hide() — вместо этого BossHPBar просто рисуется или нет,
+  в зависимости от того, активен ли босс-раунд.
+
+  _load_boss_image() теперь возвращает pygame.Surface вместо ImageTk.PhotoImage.
 """
 import os
-import tkinter as tk
-from config import IMAGES_DIR, font_sc, sc
+import pygame
+from config import IMAGES_DIR, SCREEN_W
 
 
 # ══════════════════════════════════════
 #  Данные боссов по уровням
 # ══════════════════════════════════════
 
-# Дефолтные боссы (если нет привязки к персонажу)
-# hp = сколько ОЧКОВ нужно набрать для победы над боссом
 BOSS_DATA = {
-    0: {"name": "Босс Lv.0",    "hp": 2000,  "image": "boss_0"},
-    1: {"name": "Босс Lv.1",    "hp": 3000,  "image": "boss_1"},
-    2: {"name": "Босс Lv.2",    "hp": 5000,  "image": "boss_2"},
-    3: {"name": "Босс Lv.3",    "hp": 7000,  "image": "boss_3"},
-    4: {"name": "Босс Lv.4",    "hp": 10000, "image": "boss_4"},
+    0: {"name": "Босс Lv.0",      "hp": 2000,  "image": "boss_0"},
+    1: {"name": "Босс Lv.1",      "hp": 3000,  "image": "boss_1"},
+    2: {"name": "Босс Lv.2",      "hp": 5000,  "image": "boss_2"},
+    3: {"name": "Босс Lv.3",      "hp": 7000,  "image": "boss_3"},
+    4: {"name": "Босс Lv.4",      "hp": 10000, "image": "boss_4"},
     5: {"name": "Финальный босс", "hp": 15000, "image": "boss_5"},
 }
 
-# Привязка боссов к персонажам: char_file → {уровень → {name, hp, image}}
-# hp = очки для победы. Если персонаж не найден — используется BOSS_DATA
 CHAR_BOSS_MAP = {
     "saten": {
         0: {"name": "Скилл-Аут",      "hp": 2000,  "image": "boss_skillout"},
         1: {"name": "Кияма Харуми",    "hp": 3000,  "image": "boss_kiyama"},
-        2: {"name": "Тэрэстина",      "hp": 5000,  "image": "boss_therestina"},
+        2: {"name": "Тэрэстина",       "hp": 5000,  "image": "boss_therestina"},
         3: {"name": "Аритоми",         "hp": 7000,  "image": "boss_aritomi"},
         4: {"name": "Джейлбрейкер",    "hp": 10000, "image": "boss_jailbreaker"},
         5: {"name": "???",             "hp": 15000, "image": "boss_saten_final"},
@@ -44,10 +45,10 @@ CHAR_BOSS_MAP = {
     "toma": {
         0: {"name": "Стил Магнус",     "hp": 2000,  "image": "boss_stiyl"},
         1: {"name": "Аурэолус",        "hp": 3000,  "image": "boss_aureolus"},
-        2: {"name": "Акселератор",      "hp": 5000,  "image": "boss_accelerator"},
-        3: {"name": "Венто",            "hp": 7000,  "image": "boss_vento"},
-        4: {"name": "Аква",             "hp": 10000, "image": "boss_acqua"},
-        5: {"name": "Фиамма",           "hp": 15000, "image": "boss_fiamma"},
+        2: {"name": "Акселератор",     "hp": 5000,  "image": "boss_accelerator"},
+        3: {"name": "Венто",           "hp": 7000,  "image": "boss_vento"},
+        4: {"name": "Аква",            "hp": 10000, "image": "boss_acqua"},
+        5: {"name": "Фиамма",          "hp": 15000, "image": "boss_fiamma"},
     },
 }
 
@@ -62,44 +63,64 @@ def get_boss_data(esper_level, char_file=""):
 
 
 # ══════════════════════════════════════
-#  Загрузка картинки босса
+#  Загрузка картинки босса (pygame)
 # ══════════════════════════════════════
 
 BOSS_IMG_DIR = os.path.join(IMAGES_DIR, "bosses")
 
 
-def _load_boss_image(root, image_name, max_w, max_h):
-    """Загрузить и масштабировать картинку босса."""
+def _load_boss_image(image_name, max_w, max_h):
+    """
+    Загрузить и масштабировать картинку босса.
+
+    БЫЛО (tkinter): возвращал ImageTk.PhotoImage
+    СТАЛО (pygame): возвращает pygame.Surface
+
+    pygame.image.load() загружает картинку в Surface.
+    pygame.transform.scale() масштабирует Surface.
+    """
     if not image_name:
         return None
     try:
-        from PIL import Image, ImageTk
+        from PIL import Image
         for ext in (".png", ".jpg", ".jpeg", ".gif"):
             path = os.path.join(BOSS_IMG_DIR, f"{image_name}{ext}")
             if os.path.exists(path):
                 img = Image.open(path).convert("RGBA")
                 ratio = min(max_w / img.width, max_h / img.height)
-                img = img.resize((max(1, int(img.width * ratio)),
-                                  max(1, int(img.height * ratio))),
-                                 Image.LANCZOS)
-                photo = ImageTk.PhotoImage(img)
-                if not hasattr(root, '_boss_photos'):
-                    root._boss_photos = []
-                root._boss_photos.append(photo)
-                return photo
+                new_w = max(1, int(img.width * ratio))
+                new_h = max(1, int(img.height * ratio))
+                img = img.resize((new_w, new_h), Image.LANCZOS)
+                # Конвертация PIL → pygame.Surface
+                data = img.tobytes()
+                surf = pygame.image.frombuffer(data, img.size, "RGBA").convert_alpha()
+                return surf
+    except Exception:
+        pass
+
+    # Попробовать загрузить напрямую через pygame (без PIL)
+    try:
+        for ext in (".png", ".jpg", ".jpeg"):
+            path = os.path.join(BOSS_IMG_DIR, f"{image_name}{ext}")
+            if os.path.exists(path):
+                surf = pygame.image.load(path).convert_alpha()
+                ratio = min(max_w / surf.get_width(), max_h / surf.get_height())
+                new_w = max(1, int(surf.get_width() * ratio))
+                new_h = max(1, int(surf.get_height() * ratio))
+                return pygame.transform.scale(surf, (new_w, new_h))
     except Exception:
         pass
     return None
 
 
 # ══════════════════════════════════════
-#  Класс босс-раунда
+#  Класс босс-раунда (логика без изменений)
 # ══════════════════════════════════════
 
 class BossFight:
     """
     Управляет состоянием босс-раунда.
-    
+
     Использование в game.py:
         self.boss = BossFight(self.esper_level, self.char_file)
         self.boss.hit(points)      # нанести урон (очками)
@@ -107,16 +128,15 @@ class BossFight:
         self.boss.hp / .max_hp     # для полоски здоровья
     """
 
-    def __init__(self, esper_level, char_file="", root=None):
+    def __init__(self, esper_level, char_file=""):
         data = get_boss_data(esper_level, char_file)
         self.name = data["name"]
         self.max_hp = data["hp"]
         self.hp = data["hp"]
         self.image_name = data.get("image", "")
         self.level = esper_level
-        self.photo = None
-        if root:
-            self.photo = _load_boss_image(root, self.image_name, sc(120), sc(120))
+        # Загрузить изображение как pygame.Surface
+        self.image = _load_boss_image(self.image_name, 80, 80)
 
     def hit(self, points):
         """Нанести урон боссу. Урон = набранные очки."""
@@ -131,75 +151,86 @@ class BossFight:
 
 
 # ══════════════════════════════════════
-#  Виджет полоски HP босса
+#  Полоска HP босса (pygame)
 # ══════════════════════════════════════
 
 class BossHPBar:
     """
-    Панель здоровья босса — показывается сверху поля во время босс-раунда.
-    Создаётся в game.py, обновляется через update().
+    Отображает полоску здоровья босса на экране.
+
+    ОТЛИЧИЕ ОТ tkinter-версии:
+      В tkinter BossHPBar был виджетом (tk.Frame) с отдельным tk.Canvas для полоски.
+      В pygame это просто класс с методом draw(), который рисует всё в нужном месте.
+      Нет show()/hide() — game.py просто вызывает draw() только при boss_active=True.
     """
 
-    def __init__(self, parent):
-        self.frame = tk.Frame(parent, bg="#2d0a0a", pady=sc(6))
-        # НЕ pack сразу — будет показан только при босс-раунде
+    def __init__(self):
+        # Шрифты для текста на полоске
+        self._font_name = pygame.font.SysFont("Georgia", 14, bold=True)
+        self._font_hp = pygame.font.SysFont("Consolas", 12, bold=True)
 
-        self.lbl_icon = tk.Label(self.frame, text="👹", font=("Arial", font_sc(18)),
-                                 bg="#2d0a0a")
-        self.lbl_icon.pack(side="left", padx=(sc(10), sc(5)))
+    def draw(self, screen, boss, x, y, w, h):
+        """
+        Нарисовать полоску HP босса.
 
-        info = tk.Frame(self.frame, bg="#2d0a0a")
-        info.pack(side="left", fill="x", expand=True)
-
-        self.lbl_name = tk.Label(info, text="", font=("Georgia", font_sc(12), "bold"),
-                                 fg="#ff4444", bg="#2d0a0a")
-        self.lbl_name.pack(anchor="w")
-
-        bar_frame = tk.Frame(info, bg="#2d0a0a")
-        bar_frame.pack(fill="x", pady=(sc(2), 0))
-
-        self.hp_canvas = tk.Canvas(bar_frame, width=sc(250), height=sc(16),
-                                   bg="#1a0a0a", highlightthickness=1,
-                                   highlightbackground="#660000")
-        self.hp_canvas.pack(side="left", padx=(0, sc(5)))
-
-        self.lbl_hp = tk.Label(bar_frame, text="", font=("Consolas", font_sc(10), "bold"),
-                               fg="#ff6666", bg="#2d0a0a")
-        self.lbl_hp.pack(side="left")
-
-    def show(self):
-        """Показать панель босса."""
-        self.frame.pack(fill="x", padx=sc(10), pady=(sc(5), 0), before=None)
-
-    def hide(self):
-        """Скрыть панель босса."""
-        self.frame.pack_forget()
-
-    def update(self, boss):
-        """Обновить полоску по данным BossFight."""
+        screen — pygame.Surface (экран)
+        boss   — объект BossFight
+        x,y    — левый верхний угол области рисования
+        w,h    — ширина и высота области
+        """
         if not boss:
             return
-        self.lbl_name.config(text=f"⚔ {boss.name}")
-        self.lbl_hp.config(text=f"{boss.hp:,}/{boss.max_hp:,}")
 
-        frac = boss.get_hp_fraction()
-        bar_w = sc(250)
-        self.hp_canvas.delete("all")
+        # Фон панели
+        panel_rect = pygame.Rect(x, y, w, h)
+        pygame.draw.rect(screen, (45, 10, 10), panel_rect, border_radius=6)
+        pygame.draw.rect(screen, (102, 0, 0), panel_rect, 1, border_radius=6)
 
-        # цвет зависит от оставшегося HP
-        if frac > 0.5:
-            color = "#cc0000"
-        elif frac > 0.25:
-            color = "#ff6600"
+        # Иконка босса (картинка или текст)
+        icon_x = x + 8
+        icon_y = y + h // 2 - 20
+        if boss.image:
+            # Если есть загруженная картинка
+            screen.blit(boss.image, (icon_x, y + (h - boss.image.get_height()) // 2))
+            text_x = icon_x + boss.image.get_width() + 8
         else:
-            color = "#ff0000"
+            # Заглушка — красный квадрат с «B»
+            pygame.draw.rect(screen, (150, 0, 0), (icon_x, icon_y, 40, 40))
+            font_icon = pygame.font.SysFont("Arial", 20, bold=True)
+            bi = font_icon.render("B", True, (255, 255, 255))
+            screen.blit(bi, (icon_x + 12, icon_y + 10))
+            text_x = icon_x + 48
 
-        if frac > 0:
-            self.hp_canvas.create_rectangle(0, 0, bar_w * frac, sc(16),
-                                            fill=color, outline="")
+        # Имя босса
+        name_surf = self._font_name.render(f"  {boss.name}", True, (255, 68, 68))
+        screen.blit(name_surf, (text_x, y + 6))
 
-        # иконка босса (если есть картинка)
-        if boss.photo:
-            self.lbl_icon.config(image=boss.photo, text="")
-        else:
-            self.lbl_icon.config(text="👹", image="")
+        # Полоска HP
+        bar_x = text_x
+        bar_y = y + 28
+        bar_w = w - text_x + x - 80  # ширина полоски
+        bar_h = 14
+
+        if bar_w > 0:
+            # Фон полоски
+            pygame.draw.rect(screen, (26, 10, 10), (bar_x, bar_y, bar_w, bar_h))
+
+            # Заполненная часть
+            frac = boss.get_hp_fraction()
+            if frac > 0:
+                if frac > 0.5:
+                    color = (204, 0, 0)
+                elif frac > 0.25:
+                    color = (255, 102, 0)
+                else:
+                    color = (255, 0, 0)
+                fill_w = max(1, int(bar_w * frac))
+                pygame.draw.rect(screen, color, (bar_x, bar_y, fill_w, bar_h))
+
+            # Рамка полоски
+            pygame.draw.rect(screen, (102, 0, 0), (bar_x, bar_y, bar_w, bar_h), 1)
+
+            # Текст HP
+            hp_text = f"{boss.hp:,}/{boss.max_hp:,}"
+            hp_surf = self._font_hp.render(hp_text, True, (255, 102, 102))
+            screen.blit(hp_surf, (bar_x + bar_w + 5, bar_y))
